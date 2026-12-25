@@ -469,13 +469,13 @@ function pick(f) {
 $('file').onchange = e => { pick(e.target.files[0]); e.target.value = ''; };
 // Stop the browser from opening a file dropped outside the zone.
 ['dragover','drop'].forEach(t => addEventListener(t, e => e.preventDefault()));
-$('drop').ondragover = () =>$('drop').classList.add('over');
-$('drop').ondragleave = () =>$('drop').classList.remove('over');
-$('drop').ondrop = e => {$('drop').classList.remove('over'); pick(e.dataTransfer.files[0]); };
+$('drop').ondragover = () => $('drop').classList.add('over');
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = e => { $('drop').classList.remove('over'); pick(e.dataTransfer.files[0]); };
 
 $('go').onclick = async () => {
-  busy = true; $('go').disabled =$('file').disabled = true;
-  $('go').textContent = 'Extracting…';$('result').innerHTML = '<div class="panel mute">Gemini is reading the invoice. This can take a little while.</div>';
+  busy = true; $('go').disabled = $('file').disabled = true;
+  $('go').textContent = 'Extracting…'; $('result').innerHTML = '<div class="panel mute">Gemini is reading the invoice. This can take a little while.</div>';
   showError('upErr', '');
   const form = new FormData(); form.append('file', file);
   try {
@@ -483,4 +483,78 @@ $('go').onclick = async () => {
     const i = norm(data.invoice, data);
     $('result').innerHTML = `<div class="panel"><div class="row"><h3>${esc(i.vendor_name)}</h3>${badge(i.valid)}</div>${details(i)}</div>`;
     load();
-  } catch (e) { $('result
+  } catch (e) {
+    $('result').innerHTML = '';
+    showError('upErr', e.message);
+  } finally {
+    busy = false;
+    $('go').disabled = !file;
+    $('file').disabled = false;
+    $('go').textContent = 'Extract & Audit';
+  }
+};
+
+function renderKpis(list) {
+  const valid = list.filter(x => x.valid).length;
+  const flagged = list.length - valid;
+  $('kpis').innerHTML = `
+    <div><span class="mute">Total Invoices</span><b>${list.length}</b></div>
+    <div><span class="mute">Valid</span><b style="color:var(--ok)">${valid}</b></div>
+    <div><span class="mute">Flagged</span><b style="color:var(--bad)">${flagged}</b></div>
+  `;
+}
+
+function renderList() {
+  const q = $('search').value.trim().toLowerCase();
+  const st = $('status').value;
+  const filtered = rows.filter(i => {
+    const matchText = !q || String(i.vendor_name || '').toLowerCase().includes(q) || String(i.invoice_number || '').toLowerCase().includes(q);
+    const matchStatus = st === '' || String(i.valid) === st;
+    return matchText && matchStatus;
+  });
+  $('json').textContent = JSON.stringify(filtered, null, 2);
+  if (!filtered.length) {
+    $('list').innerHTML = `<p class="empty mute">${rows.length ? 'No invoices match your filter.' : 'No invoices saved yet. Upload one above to get started.'}</p>`;
+    return;
+  }
+  $('list').innerHTML = filtered.map(i => `
+    <details>
+      <summary>
+        <div class="row">
+          <span><strong>${esc(i.vendor_name)}</strong> <span class="mute mono" style="font-size:13px">${esc(i.invoice_number)}</span></span>
+          <span class="mono">${money(i.total_amount, i.currency)}</span>
+          ${badge(i.valid)}
+        </div>
+      </summary>
+      <div>${details(i)}</div>
+    </details>
+  `).join('');
+}
+
+async function load() {
+  showError('listErr', '');
+  try {
+    const data = await api('/invoices');
+    const items = Array.isArray(data) ? data : (data.invoices || []);
+    rows = items.map(x => norm(x, x));
+    renderKpis(rows);
+    renderList();
+  } catch (e) {
+    showError('listErr', e.message);
+  }
+}
+
+$('search').oninput = renderList;
+$('status').onchange = renderList;
+$('refresh').onclick = load;
+$('jsonBtn').onclick = () => {
+  const open = !$('json').hidden;
+  $('json').hidden = open;
+  $('jsonBtn').setAttribute('aria-pressed', String(!open));
+  $('jsonBtn').textContent = open ? 'Show JSON' : 'Hide JSON';
+};
+
+load();
+</script>
+</body>
+</html>
